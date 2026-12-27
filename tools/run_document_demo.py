@@ -13,7 +13,6 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from main import run_document_first_pipeline
 
 
 EXIT_SUCCESS = 0
@@ -93,8 +92,14 @@ def discover_inputs(input_dir: Path) -> tuple[Path, Path]:
     if not input_dir.is_dir():
         raise NotADirectoryError(f"input path is not a directory: {input_dir}")
 
-    pdfs = sorted(input_dir.glob("*.pdf"))
-    docxs = sorted(input_dir.glob("*.docx"))
+    pdfs, docxs = [], []
+    for path in input_dir.iterdir():
+        suffix = path.suffix.lower()
+        if suffix not in {".pdf", ".docx"} or path.name.startswith("~$") or not path.is_file():
+            continue
+        (pdfs if suffix == ".pdf" else docxs).append(path)
+    pdfs.sort()
+    docxs.sort()
 
     if len(pdfs) == 1 and len(docxs) == 1:
         return pdfs[0], docxs[0]
@@ -141,11 +146,15 @@ def validate_args(args: argparse.Namespace) -> tuple[Path, Path, Path | None]:
             raise ValueError("--candidate was provided but --baseline is missing")
         candidate, baseline = args.candidate, args.baseline
 
-    if not candidate.exists():
+    if not candidate.is_file():
         raise FileNotFoundError(f"candidate file not found: {candidate}")
-    if not baseline.exists():
+    if not baseline.is_file():
         raise FileNotFoundError(f"baseline file not found: {baseline}")
 
+    if report_output is not None and report_output.exists():
+        if report_output.samefile(candidate) or report_output.samefile(baseline):
+            print("[Output Blocked] - Report would overwrite an input document")
+            raise PermissionError("report must be separate from input files")
     return candidate, baseline, report_output
 
 
@@ -215,6 +224,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Mode: {mode}")
 
     try:
+        from main import run_document_first_pipeline
+
         idx = run_document_first_pipeline(
             candidate_file=candidate,
             baseline_file=baseline,
